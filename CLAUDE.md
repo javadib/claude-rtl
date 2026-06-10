@@ -1,8 +1,10 @@
-# CLAUDE.md — claude_extention
+# CLAUDE.md
 
-Tiny Chrome MV3 extension. No build step, no dependencies, no network calls.
-The font is bundled. After any change, the user reloads via
-`chrome://extensions` and refreshes the host tab.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Tiny Chrome/Firefox MV3 extension. No build step for development, no dependencies,
+no network calls. The font is bundled. After any change, reload via
+`chrome://extensions` and refresh the host tab.
 
 ## Scope
 
@@ -16,13 +18,31 @@ The extension is still named **"Claude.ai Farsi RTL"** even though it covers
 ChatGPT too. Do not rename the extension or files unless the user asks —
 they explicitly deferred rebranding.
 
+**Browser support:** Chrome (sideloaded, CWS listing deferred) and Firefox
+(AMO). The manifest's `browser_specific_settings.gecko` block declares
+`id: "claude-farsi-rtl@alirahmani93.github.io"` and `strict_min_version: "142.0"`.
+
+## Build & lint (Firefox / AMO only)
+
+There is no build step for day-to-day development. The `web-ext` commands are
+only needed when preparing a Firefox AMO submission:
+
+```bash
+npx --yes web-ext@latest lint   # 0 errors required before submit
+npx --yes web-ext@latest build  # produces web-ext-artifacts/<name>-<version>.zip
+```
+
+Upload the resulting zip at `https://addons.mozilla.org/developers/addon/submit/`
+or sign via CLI. See `AMO_LISTING.md` for the full submission workflow.
+
 ## Features (all in one content script)
 
 1. **Per-block Farsi RTL** — `MutationObserver` over the page; for each prose
    block (`<p>`, `<li>`, headings, etc., *not* `<div>`), sample ~50 chars and
    flip to `dir="rtl" lang="fa"` if Persian letters exceed `THRESHOLD` (0.4).
    Nested English blocks inside a Farsi container get flipped back to LTR.
-   `<pre>` / `<code>` are skipped.
+   `<pre>` / `<code>` are skipped. `unicode-bidi: isolate` is set in CSS to
+   prevent a paragraph that starts with English/digits from flipping itself LTR.
 
 2. **Font picker** — popup writes `farsiFont` / `englishFont` to
    `chrome.storage.local`; content script mirrors them onto
@@ -109,8 +129,7 @@ they explicitly deferred rebranding.
        cross-browser sync bridge — `chrome.storage.sync` and Firefox's
        `browser.storage.sync` ride on different accounts and don't
        talk to each other; Export/Import is how a user moves prompts
-       between Chrome and Firefox (or to a Tampermonkey install, when
-       that ships).
+       between Chrome and Firefox (or to a Tampermonkey/userscript install).
      - Storage-quota failures are surfaced ("Storage limit hit — turn
        off 'Sync prompts' in Settings and retry") rather than
        swallowed. `chrome.storage.sync` caps at ~8KB per item and
@@ -146,14 +165,37 @@ they explicitly deferred rebranding.
    - The Settings tab also holds the `promptPreviewChars` number input.
      Don't move it into the Prompts tab — keep all knobs in Settings.
 
+## Userscript (lite port)
+
+`userscript/claude-farsi-rtl.user.js` is a Tampermonkey/Violentmonkey port
+for users who can't install a browser extension. Key differences from the
+full extension:
+
+- **Scope:** RTL detection + Farsi font choice only — no prompt library,
+  no English font override, no popup UI, no feature-toggle matrix.
+- **Default Farsi font:** Tahoma (not Vazirmatn) because the userscript
+  cannot bundle a font file. Vazirmatn is listed as a preset but labeled
+  "(if installed)".
+- **Settings persistence:** `GM_getValue` / `GM_setValue` (per-browser
+  local; no cross-device sync). Settings are exposed via
+  `GM_registerMenuCommand` entries in the script-manager toolbar menu.
+- **Styling:** injected via `GM_addStyle` (no separate `.css` file).
+- Export/Import and `chrome.storage` are not used — the userscript is
+  completely independent of the extension's storage.
+
+Keep the userscript's RTL logic in sync with `content.js` when the
+detection algorithm changes (`PERSIAN_RE`, `THRESHOLD`, `BLOCK_TAGS`,
+`SKIP_ANCESTOR`).
+
 ## Conventions
 
 - **Site-agnostic content script.** Don't add per-site DOM selectors —
   the script keys off generic tags (`<p>`, `contenteditable`, `role="textbox"`)
   so it works on both Claude and ChatGPT (and survives their DOM changes).
-- **Three URL lists must stay in sync** in `manifest.json`:
+- **Four URL lists must stay in sync** in `manifest.json`:
   `host_permissions`, `content_scripts[0].matches`,
   `web_accessible_resources[0].matches`. And `SUPPORTED_URLS` in `popup.js`.
+  And the `@match` directives in `userscript/claude-farsi-rtl.user.js`.
 - **No new permissions** beyond `storage` + the three host matches. The
   extension's pitch is "no network calls" — keep it that way.
 - **Storage keys in use:**
@@ -190,9 +232,11 @@ No automated tests. Manual flow:
 
 ## Files
 
-- `manifest.json` — MV3 manifest, three host patterns.
+- `manifest.json` — MV3 manifest, three host patterns, gecko settings.
 - `content.js` — RTL detector, font CSS-var wiring, prompt insertion handler.
 - `styles.css` — `@font-face` for bundled Vazirmatn + RTL rules keyed off `[data-farsi-rtl="1"]`.
 - `popup.html` / `popup.css` / `popup.js` — tabbed popup (Prompts + Fonts + Settings).
+- `userscript/claude-farsi-rtl.user.js` — lite Tampermonkey/Violentmonkey port (RTL + font only).
 - `fonts/Vazirmatn-{Regular,Bold}.woff2` — bundled webfont (OFL).
 - `icons/` — extension icons.
+- `AMO_LISTING.md` — copy and submission steps for Firefox AMO; not part of the extension.
